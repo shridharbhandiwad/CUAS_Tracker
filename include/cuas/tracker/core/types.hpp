@@ -7,6 +7,8 @@
  * - Track state vectors and covariance
  * - Track messages for C2 output
  * 
+ * Cross-platform support: Windows and Linux/POSIX
+ * 
  * @copyright Defense-grade CUAS Radar Tracker System
  */
 
@@ -14,6 +16,7 @@
 #define CUAS_TRACKER_CORE_TYPES_HPP
 
 #include <cstdint>
+#include <ctime>
 #include <array>
 #include <vector>
 #include <chrono>
@@ -21,6 +24,12 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <algorithm>
+
+// Define M_PI if not available (Windows MSVC)
+#ifndef M_PI
+    #define M_PI 3.14159265358979323846
+#endif
 
 namespace cuas {
 namespace tracker {
@@ -335,14 +344,14 @@ struct Track {
         
         double mean = 0.0;
         for (const auto& h : history) mean += h.speed;
-        mean /= history.size();
+        mean /= static_cast<double>(history.size());
         
         double var = 0.0;
         for (const auto& h : history) {
             double diff = h.speed - mean;
             var += diff * diff;
         }
-        return var / (history.size() - 1);
+        return var / static_cast<double>(history.size() - 1);
     }
     
     bool isHovering(double speed_threshold = 2.0, size_t min_samples = 10) const {
@@ -350,7 +359,7 @@ struct Track {
         
         double mean_speed = 0.0;
         for (const auto& h : history) mean_speed += h.speed;
-        mean_speed /= history.size();
+        mean_speed /= static_cast<double>(history.size());
         
         return mean_speed < speed_threshold;
     }
@@ -462,7 +471,7 @@ inline uint32_t calculateCRC32(const void* data, size_t length) {
     for (size_t i = 0; i < length; ++i) {
         crc ^= bytes[i];
         for (int j = 0; j < 8; ++j) {
-            crc = (crc >> 1) ^ (0xEDB88320 & -(crc & 1));
+            crc = (crc >> 1) ^ (0xEDB88320 & (~(crc & 1) + 1));
         }
     }
     
@@ -536,7 +545,7 @@ inline TrackMessage TrackMessage::fromTrack(const Track& track) {
     msg.max_speed_mps = track.max_speed_mps;
     msg.is_approaching = track.approaching ? 1 : 0;
     
-    msg.num_sensors = static_cast<uint8_t>(std::min(track.sensor_sources.size(), size_t(8)));
+    msg.num_sensors = static_cast<uint8_t>((std::min)(track.sensor_sources.size(), size_t(8)));
     for (size_t i = 0; i < msg.num_sensors; ++i) {
         msg.sensor_ids[i] = track.sensor_sources[i];
     }

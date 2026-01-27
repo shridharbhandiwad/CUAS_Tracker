@@ -2,6 +2,8 @@
  * @file logger.hpp
  * @brief Thread-safe logging system with multiple severity levels
  * 
+ * Cross-platform support: Windows and Linux/POSIX
+ * 
  * @copyright Defense-grade CUAS Radar Tracker System
  */
 
@@ -14,9 +16,12 @@
 #include <string>
 #include <mutex>
 #include <chrono>
+#include <ctime>
 #include <iomanip>
 #include <memory>
 #include <atomic>
+
+#include "platform.hpp"
 
 namespace cuas {
 namespace tracker {
@@ -96,7 +101,19 @@ public:
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             now.time_since_epoch()) % 1000;
         
-        ss << std::put_time(std::localtime(&time_t), "%Y-%m-%d %H:%M:%S");
+// Use localtime with appropriate thread-safe variant
+        struct std::tm tm_buf{};
+#ifdef CUAS_PLATFORM_WINDOWS
+        localtime_s(&tm_buf, &time_t);
+#else
+        // Note: localtime_r is POSIX; using localtime with mutex lock instead
+        {
+            std::lock_guard<std::mutex> time_lock(time_mutex_);
+            std::tm* ptm = std::localtime(&time_t);
+            if (ptm) tm_buf = *ptm;
+        }
+#endif
+        ss << std::put_time(&tm_buf, "%Y-%m-%d %H:%M:%S");
         ss << '.' << std::setfill('0') << std::setw(3) << ms.count();
         
         // Level
@@ -128,16 +145,17 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         
         if (console_enabled_.load(std::memory_order_relaxed)) {
-            // Color coding for console
+            // Color coding for console (cross-platform)
             const char* color = "";
-            const char* reset = "\033[0m";
+            const char* reset = colors_.reset();
+            
             switch (level) {
-                case LogLevel::TRACE: color = "\033[90m"; break;  // Gray
-                case LogLevel::DEBUG: color = "\033[36m"; break;  // Cyan
-                case LogLevel::INFO:  color = "\033[32m"; break;  // Green
-                case LogLevel::WARN:  color = "\033[33m"; break;  // Yellow
-                case LogLevel::ERROR: color = "\033[31m"; break;  // Red
-                case LogLevel::FATAL: color = "\033[35m"; break;  // Magenta
+                case LogLevel::TRACE: color = colors_.gray(); break;
+                case LogLevel::DEBUG: color = colors_.cyan(); break;
+                case LogLevel::INFO:  color = colors_.green(); break;
+                case LogLevel::WARN:  color = colors_.yellow(); break;
+                case LogLevel::ERROR: color = colors_.red(); break;
+                case LogLevel::FATAL: color = colors_.magenta(); break;
                 default: break;
             }
             std::cerr << color << message << reset;
@@ -150,7 +168,13 @@ public:
     }
 
 private:
-    Logger() : level_(static_cast<int>(LogLevel::INFO)), console_enabled_(true) {}
+    Logger() 
+        : level_(static_cast<int>(LogLevel::INFO))
+        , console_enabled_(true) {
+        // Enable console colors on Windows
+        colors_ = platform::ConsoleColorManager();
+    }
+    
     ~Logger() {
         if (file_.is_open()) {
             file_.close();
@@ -161,10 +185,12 @@ private:
     Logger& operator=(const Logger&) = delete;
     
     std::mutex mutex_;
+    mutable std::mutex time_mutex_;  // For localtime thread safety on POSIX
     std::atomic<int> level_;
     std::atomic<bool> console_enabled_;
     std::ofstream file_;
     std::string module_;
+    platform::ConsoleColorManager colors_;
 };
 
 // Logging macros

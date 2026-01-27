@@ -7,11 +7,14 @@
  * 
  * Usage: track_receiver [listen_ip] [listen_port]
  * 
+ * Cross-platform support: Windows and Linux/POSIX
+ * 
  * @copyright Defense-grade CUAS Radar Tracker System
  */
 
-#include "../tracker/core/types.hpp"
-#include "../tracker/io/udp_transport.hpp"
+#include <cuas/tracker/core/platform.hpp>
+#include <cuas/tracker/core/types.hpp>
+#include <cuas/tracker/io/udp_transport.hpp>
 
 #include <iostream>
 #include <iomanip>
@@ -19,7 +22,6 @@
 #include <map>
 #include <chrono>
 #include <thread>
-#include <csignal>
 #include <atomic>
 #include <cmath>
 
@@ -39,21 +41,22 @@ using namespace cuas::tracker;
  */
 class TrackDisplay {
 public:
+    TrackDisplay() : colors_() {}
+    
     void update(const TrackMessage& msg) {
         tracks_[msg.track_id] = msg;
         last_update_ = std::chrono::steady_clock::now();
     }
     
     void prune(double max_age_s = 5.0) {
-        auto now = std::chrono::steady_clock::now();
+        auto now_time = std::chrono::steady_clock::now();
         std::vector<uint64_t> to_remove;
         
         for (const auto& [id, track] : tracks_) {
-            auto track_time = std::chrono::microseconds(track.timestamp_us);
             auto current_time = std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::system_clock::now().time_since_epoch());
             
-            double age = (current_time.count() - track.timestamp_us) / 1000000.0;
+            double age = static_cast<double>(current_time.count() - track.timestamp_us) / 1000000.0;
             if (age > max_age_s) {
                 to_remove.push_back(id);
             }
@@ -62,21 +65,27 @@ public:
         for (uint64_t id : to_remove) {
             tracks_.erase(id);
         }
+        
+        (void)now_time;  // Suppress unused variable warning
     }
     
     void print() {
-        // Clear screen (ANSI escape)
+        // Clear screen (cross-platform)
+#ifdef CUAS_PLATFORM_WINDOWS
+        system("cls");
+#else
         std::cout << "\033[2J\033[H";
+#endif
         
-        std::cout << "╔═══════════════════════════════════════════════════════════════════════════════════════════════════════╗\n";
-        std::cout << "║                              CUAS RADAR TRACKER - TRACK DISPLAY                                       ║\n";
-        std::cout << "╠═══════════════════════════════════════════════════════════════════════════════════════════════════════╣\n";
+        std::cout << "+==========================================================================================================+\n";
+        std::cout << "|                              CUAS RADAR TRACKER - TRACK DISPLAY                                         |\n";
+        std::cout << "+==========================================================================================================+\n";
         
         if (tracks_.empty()) {
-            std::cout << "║                                       No active tracks                                                ║\n";
+            std::cout << "|                                       No active tracks                                                  |\n";
         } else {
             // Header
-            std::cout << "║ " << std::left
+            std::cout << "| " << std::left
                       << std::setw(8) << "TrackID"
                       << std::setw(10) << "Class"
                       << std::setw(7) << "Conf"
@@ -87,8 +96,8 @@ public:
                       << std::setw(10) << "Speed"
                       << std::setw(6) << "Age"
                       << std::setw(9) << "Approach"
-                      << " ║\n";
-            std::cout << "╟───────────────────────────────────────────────────────────────────────────────────────────────────────╢\n";
+                      << " |\n";
+            std::cout << "+----------------------------------------------------------------------------------------------------------+\n";
             
             // Tracks sorted by ID
             std::vector<std::pair<uint64_t, TrackMessage>> sorted_tracks(
@@ -111,25 +120,26 @@ public:
                 
                 // Classification with color
                 std::string class_str;
-                std::string color_start, color_end = "\033[0m";
+                const char* color_start = "";
+                const char* color_end = colors_.reset();
                 
                 Classification cls = static_cast<Classification>(track.classification_label);
                 switch (cls) {
                     case Classification::DRONE:
                         class_str = "DRONE";
-                        color_start = "\033[31m";  // Red
+                        color_start = colors_.red();
                         break;
                     case Classification::BIRD:
                         class_str = "BIRD";
-                        color_start = "\033[33m";  // Yellow
+                        color_start = colors_.yellow();
                         break;
                     case Classification::CLUTTER:
                         class_str = "CLUTTER";
-                        color_start = "\033[90m";  // Gray
+                        color_start = colors_.gray();
                         break;
                     default:
                         class_str = "UNKNOWN";
-                        color_start = "\033[37m";  // White
+                        color_start = colors_.white();
                         break;
                 }
                 
@@ -144,7 +154,7 @@ public:
                     default: status_str = "???"; break;
                 }
                 
-                std::cout << "║ " << color_start << std::left
+                std::cout << "| " << color_start << std::left
                           << std::setw(8) << id
                           << std::setw(10) << class_str
                           << std::setw(7) << std::fixed << std::setprecision(2) 
@@ -156,14 +166,14 @@ public:
                           << std::setw(10) << std::fixed << std::setprecision(1) << speed
                           << std::setw(6) << track.age_frames
                           << std::setw(9) << (track.is_approaching ? "YES" : "no")
-                          << color_end << " ║\n";
+                          << color_end << " |\n";
             }
         }
         
-        std::cout << "╠═══════════════════════════════════════════════════════════════════════════════════════════════════════╣\n";
-        std::cout << "║ Active tracks: " << std::setw(3) << tracks_.size() 
-                  << "                                                                                           ║\n";
-        std::cout << "╚═══════════════════════════════════════════════════════════════════════════════════════════════════════╝\n";
+        std::cout << "+==========================================================================================================+\n";
+        std::cout << "| Active tracks: " << std::setw(3) << tracks_.size() 
+                  << "                                                                                             |\n";
+        std::cout << "+==========================================================================================================+\n";
         std::cout << std::flush;
     }
     
@@ -172,9 +182,20 @@ public:
 private:
     std::map<uint64_t, TrackMessage> tracks_;
     std::chrono::steady_clock::time_point last_update_;
+    platform::ConsoleColorManager colors_;
 };
 
 int main(int argc, char* argv[]) {
+    // Initialize socket subsystem (required on Windows)
+    platform::SocketInitializer socket_init;
+    if (!socket_init.isInitialized()) {
+        std::cerr << "Failed to initialize socket subsystem" << std::endl;
+        return 1;
+    }
+    
+    // Enable console colors
+    platform::enableConsoleColors();
+    
     // Parse arguments
     std::string listen_ip = "0.0.0.0";
     int listen_port = 5001;
@@ -204,9 +225,9 @@ int main(int argc, char* argv[]) {
         }
     }
     
-    // Setup signal handler
-    std::signal(SIGINT, signalHandler);
-    std::signal(SIGTERM, signalHandler);
+    // Setup signal handler (cross-platform)
+    platform::installSignalHandler(SIGINT, signalHandler);
+    platform::installSignalHandler(SIGTERM, signalHandler);
     
     // Initialize receiver
     io::UDPTrackReceiver receiver;
@@ -252,7 +273,7 @@ int main(int argc, char* argv[]) {
         
         if (elapsed < static_cast<long>(period_us)) {
             std::this_thread::sleep_for(
-                std::chrono::microseconds(period_us - elapsed));
+                std::chrono::microseconds(period_us - static_cast<uint64_t>(elapsed)));
         }
     }
     

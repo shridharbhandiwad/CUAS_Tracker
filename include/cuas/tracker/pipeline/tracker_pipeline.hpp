@@ -19,6 +19,7 @@
 #ifndef CUAS_TRACKER_PIPELINE_TRACKER_PIPELINE_HPP
 #define CUAS_TRACKER_PIPELINE_TRACKER_PIPELINE_HPP
 
+#include "../core/platform.hpp"
 #include "../core/types.hpp"
 #include "../core/interfaces.hpp"
 #include "../core/logger.hpp"
