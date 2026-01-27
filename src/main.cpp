@@ -4,19 +4,24 @@
  * 
  * Usage: cuas_tracker [config_file]
  * 
+ * Cross-platform support: Windows and Linux/POSIX
+ * 
  * @copyright Defense-grade CUAS Radar Tracker System
  */
 
-#include "pipeline/tracker_pipeline.hpp"
-#include "config/config.hpp"
-#include "core/logger.hpp"
+#include <cuas/tracker/core/platform.hpp>
+#include <cuas/tracker/pipeline/tracker_pipeline.hpp>
+#include <cuas/tracker/config/config.hpp>
+#include <cuas/tracker/core/logger.hpp>
 
 #include <iostream>
-#include <csignal>
 #include <atomic>
+#include <csignal>
 
+// Global running flag
 std::atomic<bool> g_running{true};
 
+// Signal handler (cross-platform)
 void signalHandler(int signal) {
     if (signal == SIGINT || signal == SIGTERM) {
         std::cout << "\nShutdown signal received..." << std::endl;
@@ -45,11 +50,22 @@ void printVersion() {
     std::cout << "CUAS Radar Multi-Target Tracker v1.0.0\n"
               << "Defense-grade tracking system\n"
               << "Built with C++17\n"
+              << "Platform: " << CUAS_PLATFORM_NAME << "\n"
               << std::endl;
 }
 
 int main(int argc, char* argv[]) {
     using namespace cuas::tracker;
+    
+    // Initialize platform-specific subsystems
+    platform::SocketInitializer socket_init;
+    if (!socket_init.isInitialized()) {
+        std::cerr << "Failed to initialize socket subsystem" << std::endl;
+        return 1;
+    }
+    
+    // Enable console colors (Windows 10+)
+    platform::enableConsoleColors();
     
     // Parse command line arguments
     std::string config_file = "tracker_config.yaml";
@@ -70,7 +86,12 @@ int main(int argc, char* argv[]) {
         if (arg == "-g" || arg == "--generate") {
             // Generate sample configuration
             TrackerConfig config;
+            // Use platform-appropriate null device or stdout
+#ifdef CUAS_PLATFORM_WINDOWS
+            config.saveToFile("CON");  // Windows console output
+#else
             config.saveToFile("/dev/stdout");
+#endif
             return 0;
         }
         
@@ -78,9 +99,9 @@ int main(int argc, char* argv[]) {
         config_file = arg;
     }
     
-    // Setup signal handlers
-    std::signal(SIGINT, signalHandler);
-    std::signal(SIGTERM, signalHandler);
+    // Setup signal handlers (cross-platform)
+    platform::installSignalHandler(SIGINT, signalHandler);
+    platform::installSignalHandler(SIGTERM, signalHandler);
     
     // Load configuration
     TrackerConfig config;

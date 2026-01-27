@@ -1,15 +1,27 @@
 # CUAS Radar Multi-Target Tracker
 # CMake Build Configuration
 #
-# Build commands:
+# Cross-platform support: Windows and Linux
+#
+# Build commands (Linux):
 #   mkdir build && cd build
 #   cmake ..
 #   make -j$(nproc)
 #
+# Build commands (Windows with MSVC):
+#   mkdir build && cd build
+#   cmake ..
+#   cmake --build . --config Release
+#
+# Build commands (Windows with MinGW):
+#   mkdir build && cd build
+#   cmake -G "MinGW Makefiles" ..
+#   mingw32-make
+#
 # To build with debug symbols:
 #   cmake -DCMAKE_BUILD_TYPE=Debug ..
 #
-# To enable sanitizers:
+# To enable sanitizers (Linux/macOS only):
 #   cmake -DENABLE_SANITIZERS=ON ..
 
 cmake_minimum_required(VERSION 3.14)
@@ -26,69 +38,161 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # Options
-option(ENABLE_SANITIZERS "Enable address and undefined behavior sanitizers" OFF)
+option(ENABLE_SANITIZERS "Enable address and undefined behavior sanitizers (Linux/macOS only)" OFF)
 option(BUILD_TESTS "Build test harness applications" ON)
 
-# Compiler flags
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Wpedantic")
-set(CMAKE_CXX_FLAGS_DEBUG "-g -O0 -DDEBUG")
-set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")
+#=============================================================================
+# Platform detection and configuration
+#=============================================================================
 
-if(ENABLE_SANITIZERS)
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address,undefined")
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=address,undefined")
+if(WIN32)
+    message(STATUS "Platform: Windows")
+    add_definitions(-DNOMINMAX)
+    add_definitions(-DWIN32_LEAN_AND_MEAN)
+    add_definitions(-D_CRT_SECURE_NO_WARNINGS)
+    add_definitions(-D_WINSOCK_DEPRECATED_NO_WARNINGS)
+    
+    # Use Unicode on Windows
+    add_definitions(-DUNICODE -D_UNICODE)
+    
+    # MSVC-specific settings
+    if(MSVC)
+        # Warning level 4
+        add_compile_options(/W4)
+        # Enable standards-conforming mode
+        add_compile_options(/permissive-)
+        # Use static runtime for standalone executables
+        # set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        
+        # Disable specific warnings
+        add_compile_options(/wd4100)  # unreferenced formal parameter
+        add_compile_options(/wd4189)  # local variable initialized but not referenced
+        
+        # Enable math defines (M_PI, etc.)
+        add_definitions(-D_USE_MATH_DEFINES)
+    endif()
+    
+    # MinGW-specific settings
+    if(MINGW)
+        add_compile_options(-Wall -Wextra -Wpedantic)
+        add_definitions(-D_USE_MATH_DEFINES)
+    endif()
+    
+elseif(UNIX)
+    if(APPLE)
+        message(STATUS "Platform: macOS")
+    else()
+        message(STATUS "Platform: Linux")
+    endif()
+    
+    # Compiler flags
+    add_compile_options(-Wall -Wextra -Wpedantic)
+    
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        add_compile_options(-g -O0)
+        add_definitions(-DDEBUG)
+    else()
+        add_compile_options(-O3)
+        add_definitions(-DNDEBUG)
+    endif()
+    
+    # Sanitizers (Linux/macOS only)
+    if(ENABLE_SANITIZERS)
+        add_compile_options(-fsanitize=address,undefined)
+        add_link_options(-fsanitize=address,undefined)
+    endif()
 endif()
 
-# Required libraries
+#=============================================================================
+# Dependencies
+#=============================================================================
+
+# Threads (cross-platform)
 find_package(Threads REQUIRED)
 
+# Winsock on Windows
+if(WIN32)
+    set(PLATFORM_LIBS ws2_32)
+else()
+    set(PLATFORM_LIBS "")
+endif()
+
+#=============================================================================
 # Include directories
+#=============================================================================
+
+# New include directory structure
+include_directories(
+    ${CMAKE_SOURCE_DIR}/include
+)
+
+# For backward compatibility, also include old tracker directory
 include_directories(
     ${CMAKE_SOURCE_DIR}/tracker
 )
 
-# Tracker library (header-only, but we can create an object library for faster builds)
+#=============================================================================
+# Tracker headers (header-only library)
+#=============================================================================
+
 set(TRACKER_HEADERS
-    tracker/core/types.hpp
-    tracker/core/matrix.hpp
-    tracker/core/memory_pool.hpp
-    tracker/core/logger.hpp
-    tracker/core/interfaces.hpp
-    tracker/config/config.hpp
-    tracker/io/udp_transport.hpp
-    tracker/pipeline/preprocessing.hpp
-    tracker/pipeline/track_manager.hpp
-    tracker/pipeline/tracker_pipeline.hpp
-    tracker/clustering/dbscan.hpp
-    tracker/filters/ekf.hpp
-    tracker/filters/imm.hpp
-    tracker/filters/particle_filter.hpp
-    tracker/filters/mht.hpp
-    tracker/association/associator.hpp
-    tracker/classification/classifier.hpp
+    # Core
+    include/cuas/tracker/core/platform.hpp
+    include/cuas/tracker/core/types.hpp
+    include/cuas/tracker/core/matrix.hpp
+    include/cuas/tracker/core/memory_pool.hpp
+    include/cuas/tracker/core/logger.hpp
+    include/cuas/tracker/core/interfaces.hpp
+    
+    # Config
+    include/cuas/tracker/config/config.hpp
+    
+    # I/O
+    include/cuas/tracker/io/udp_transport.hpp
+    
+    # Pipeline
+    include/cuas/tracker/pipeline/preprocessing.hpp
+    include/cuas/tracker/pipeline/track_manager.hpp
+    include/cuas/tracker/pipeline/tracker_pipeline.hpp
+    
+    # Clustering
+    include/cuas/tracker/clustering/dbscan.hpp
+    
+    # Filters
+    include/cuas/tracker/filters/ekf.hpp
+    include/cuas/tracker/filters/imm.hpp
+    include/cuas/tracker/filters/particle_filter.hpp
+    include/cuas/tracker/filters/mht.hpp
+    
+    # Association
+    include/cuas/tracker/association/associator.hpp
+    
+    # Classification
+    include/cuas/tracker/classification/classifier.hpp
 )
 
+#=============================================================================
 # Main tracker executable
+#=============================================================================
+
 add_executable(cuas_tracker
-    tracker/main.cpp
+    src/main.cpp
 )
 
 target_link_libraries(cuas_tracker
     Threads::Threads
+    ${PLATFORM_LIBS}
 )
 
-# Install tracker
-install(TARGETS cuas_tracker
-    RUNTIME DESTINATION bin
+# Set output directory
+set_target_properties(cuas_tracker PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 
-# Install headers (for library usage)
-install(DIRECTORY tracker/
-    DESTINATION include/cuas_tracker
-    FILES_MATCHING PATTERN "*.hpp"
-)
-
+#=============================================================================
 # Test harness
+#=============================================================================
+
 if(BUILD_TESTS)
     # DSP Detection Sender
     add_executable(dsp_sender
@@ -97,6 +201,11 @@ if(BUILD_TESTS)
     
     target_link_libraries(dsp_sender
         Threads::Threads
+        ${PLATFORM_LIBS}
+    )
+    
+    set_target_properties(dsp_sender PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
     )
     
     # Track Display Receiver
@@ -106,9 +215,31 @@ if(BUILD_TESTS)
     
     target_link_libraries(track_receiver
         Threads::Threads
+        ${PLATFORM_LIBS}
     )
     
-    # Install test tools
+    set_target_properties(track_receiver PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    )
+endif()
+
+#=============================================================================
+# Installation
+#=============================================================================
+
+# Install tracker executable
+install(TARGETS cuas_tracker
+    RUNTIME DESTINATION bin
+)
+
+# Install headers (for library usage)
+install(DIRECTORY include/cuas/
+    DESTINATION include/cuas
+    FILES_MATCHING PATTERN "*.hpp"
+)
+
+# Install test tools
+if(BUILD_TESTS)
     install(TARGETS dsp_sender track_receiver
         RUNTIME DESTINATION bin
     )
@@ -120,13 +251,26 @@ install(FILES config/tracker_config.yaml
     OPTIONAL
 )
 
-# Print build summary
+#=============================================================================
+# Build summary
+#=============================================================================
+
 message(STATUS "")
+message(STATUS "===========================================")
 message(STATUS "CUAS Radar Multi-Target Tracker v${PROJECT_VERSION}")
 message(STATUS "===========================================")
 message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
 message(STATUS "C++ Standard: ${CMAKE_CXX_STANDARD}")
+message(STATUS "Compiler: ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+if(WIN32)
+    if(MSVC)
+        message(STATUS "Generator: MSVC")
+    elseif(MINGW)
+        message(STATUS "Generator: MinGW")
+    endif()
+endif()
 message(STATUS "Sanitizers: ${ENABLE_SANITIZERS}")
 message(STATUS "Build tests: ${BUILD_TESTS}")
 message(STATUS "Install prefix: ${CMAKE_INSTALL_PREFIX}")
+message(STATUS "===========================================")
 message(STATUS "")

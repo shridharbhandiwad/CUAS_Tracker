@@ -9,11 +9,14 @@
  * 
  * Usage: dsp_sender [target_ip] [target_port] [scenario]
  * 
+ * Cross-platform support: Windows and Linux/POSIX
+ * 
  * @copyright Defense-grade CUAS Radar Tracker System
  */
 
-#include "../tracker/core/types.hpp"
-#include "../tracker/io/udp_transport.hpp"
+#include <cuas/tracker/core/platform.hpp>
+#include <cuas/tracker/core/types.hpp>
+#include <cuas/tracker/io/udp_transport.hpp>
 
 #include <iostream>
 #include <vector>
@@ -21,7 +24,6 @@
 #include <cmath>
 #include <chrono>
 #include <thread>
-#include <csignal>
 #include <atomic>
 
 std::atomic<bool> g_running{true};
@@ -271,6 +273,13 @@ private:
 };
 
 int main(int argc, char* argv[]) {
+    // Initialize socket subsystem (required on Windows)
+    platform::SocketInitializer socket_init;
+    if (!socket_init.isInitialized()) {
+        std::cerr << "Failed to initialize socket subsystem" << std::endl;
+        return 1;
+    }
+    
     // Parse arguments
     std::string target_ip = "127.0.0.1";
     int target_port = 5000;
@@ -304,9 +313,9 @@ int main(int argc, char* argv[]) {
         }
     }
     
-    // Setup signal handler
-    std::signal(SIGINT, signalHandler);
-    std::signal(SIGTERM, signalHandler);
+    // Setup signal handler (cross-platform)
+    platform::installSignalHandler(SIGINT, signalHandler);
+    platform::installSignalHandler(SIGTERM, signalHandler);
     
     // Initialize sender
     io::UDPDetectionSender sender;
@@ -387,8 +396,8 @@ int main(int argc, char* argv[]) {
                 sim.addDrone(2, 2500 + (frame_number % 800), -30, 15, 12);
             }
             if (scenario == "bird" || scenario == "mixed") {
-                sim.addBird(3, 1500, 90 + (frame_number % 90), 5, 12);
-                sim.addBird(4, 2000, -90 - (frame_number % 90), 8, 10);
+                sim.addBird(3, 1500, 90 + static_cast<double>(frame_number % 90), 5, 12);
+                sim.addBird(4, 2000, -90 - static_cast<double>(frame_number % 90), 8, 10);
             }
         }
         
@@ -399,7 +408,7 @@ int main(int argc, char* argv[]) {
         
         if (elapsed < static_cast<long>(period_us)) {
             std::this_thread::sleep_for(
-                std::chrono::microseconds(period_us - elapsed));
+                std::chrono::microseconds(period_us - static_cast<uint64_t>(elapsed)));
         }
     }
     

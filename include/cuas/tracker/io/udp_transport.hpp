@@ -5,23 +5,20 @@
  * Provides non-blocking UDP sockets for real-time communication with
  * DSP subsystem and C2 system.
  * 
+ * Cross-platform support: Windows and Linux/POSIX
+ * 
  * @copyright Defense-grade CUAS Radar Tracker System
  */
 
 #ifndef CUAS_TRACKER_IO_UDP_TRANSPORT_HPP
 #define CUAS_TRACKER_IO_UDP_TRANSPORT_HPP
 
+#include "../core/platform.hpp"
 #include "../core/types.hpp"
 #include "../core/interfaces.hpp"
 #include "../core/logger.hpp"
 #include "../config/config.hpp"
 
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <unistd.h>
-#include <fcntl.h>
-#include <poll.h>
 #include <cstring>
 #include <atomic>
 #include <vector>
@@ -35,11 +32,11 @@ namespace io {
 //=============================================================================
 
 /**
- * @brief RAII wrapper for UDP socket
+ * @brief RAII wrapper for UDP socket (cross-platform)
  */
 class UDPSocket {
 public:
-    UDPSocket() : fd_(-1) {}
+    UDPSocket() : fd_(platform::INVALID_SOCKET_HANDLE) {}
     
     ~UDPSocket() {
         close();
@@ -51,14 +48,14 @@ public:
     
     // Movable
     UDPSocket(UDPSocket&& other) noexcept : fd_(other.fd_) {
-        other.fd_ = -1;
+        other.fd_ = platform::INVALID_SOCKET_HANDLE;
     }
     
     UDPSocket& operator=(UDPSocket&& other) noexcept {
         if (this != &other) {
             close();
             fd_ = other.fd_;
-            other.fd_ = -1;
+            other.fd_ = platform::INVALID_SOCKET_HANDLE;
         }
         return *this;
     }
@@ -68,8 +65,9 @@ public:
      */
     bool create() {
         fd_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        if (fd_ < 0) {
-            LOG_ERROR("Failed to create UDP socket: ", strerror(errno));
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) {
+            int err = platform::getSocketError();
+            LOG_ERROR("Failed to create UDP socket: ", platform::getSocketErrorMessage(err));
             return false;
         }
         return true;
@@ -79,7 +77,7 @@ public:
      * @brief Bind socket to address and port
      */
     bool bind(const std::string& ip, int port) {
-        if (fd_ < 0) return false;
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) return false;
         
         struct sockaddr_in addr{};
         addr.sin_family = AF_INET;
@@ -94,8 +92,9 @@ public:
             }
         }
         
-        if (::bind(fd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
-            LOG_ERROR("Failed to bind UDP socket to ", ip, ":", port, " - ", strerror(errno));
+        if (::bind(fd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == platform::SOCKET_ERROR_CODE) {
+            int err = platform::getSocketError();
+            LOG_ERROR("Failed to bind UDP socket to ", ip, ":", port, " - ", platform::getSocketErrorMessage(err));
             return false;
         }
         
@@ -107,67 +106,70 @@ public:
      * @brief Set socket to non-blocking mode
      */
     bool setNonBlocking() {
-        if (fd_ < 0) return false;
-        
-        int flags = fcntl(fd_, F_GETFL, 0);
-        if (flags < 0) return false;
-        
-        return fcntl(fd_, F_SETFL, flags | O_NONBLOCK) >= 0;
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) return false;
+        return platform::setSocketNonBlocking(fd_);
     }
     
     /**
      * @brief Set receive timeout
      */
     bool setReceiveTimeout(int timeout_ms) {
-        if (fd_ < 0) return false;
-        
-        struct timeval tv;
-        tv.tv_sec = timeout_ms / 1000;
-        tv.tv_usec = (timeout_ms % 1000) * 1000;
-        
-        return setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) >= 0;
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) return false;
+        return platform::setSocketReceiveTimeout(fd_, timeout_ms);
     }
     
     /**
      * @brief Set receive buffer size
      */
     bool setReceiveBufferSize(int size) {
-        if (fd_ < 0) return false;
-        return setsockopt(fd_, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size)) >= 0;
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) return false;
+        return platform::setSocketReceiveBufferSize(fd_, size);
     }
     
     /**
      * @brief Enable address reuse
      */
     bool setReuseAddr() {
-        if (fd_ < 0) return false;
-        int opt = 1;
-        return setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) >= 0;
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) return false;
+        return platform::setSocketReuseAddr(fd_);
     }
     
     /**
      * @brief Enable broadcast
      */
     bool setBroadcast() {
-        if (fd_ < 0) return false;
-        int opt = 1;
-        return setsockopt(fd_, SOL_SOCKET, SO_BROADCAST, &opt, sizeof(opt)) >= 0;
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) return false;
+        return platform::setSocketBroadcast(fd_);
     }
     
     /**
      * @brief Receive data
      * @return Number of bytes received, or -1 on error (0 if would block)
      */
-    ssize_t receive(void* buffer, size_t max_size, struct sockaddr_in* from_addr = nullptr) {
-        if (fd_ < 0) return -1;
+    platform::SocketRecvSize receive(void* buffer, size_t max_size, struct sockaddr_in* from_addr = nullptr) {
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) return -1;
         
-        socklen_t addr_len = sizeof(struct sockaddr_in);
-        ssize_t received = recvfrom(fd_, buffer, max_size, 0,
-                                    reinterpret_cast<struct sockaddr*>(from_addr),
-                                    from_addr ? &addr_len : nullptr);
+        platform::SocketLength addr_len = sizeof(struct sockaddr_in);
+        
+#ifdef CUAS_PLATFORM_WINDOWS
+        platform::SocketRecvSize received = recvfrom(fd_, 
+                                                      static_cast<char*>(buffer), 
+                                                      static_cast<int>(max_size), 
+                                                      0,
+                                                      reinterpret_cast<struct sockaddr*>(from_addr),
+                                                      from_addr ? &addr_len : nullptr);
+#else
+        platform::SocketRecvSize received = recvfrom(fd_, 
+                                                      buffer, 
+                                                      max_size, 
+                                                      0,
+                                                      reinterpret_cast<struct sockaddr*>(from_addr),
+                                                      from_addr ? &addr_len : nullptr);
+#endif
         
         if (received < 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            int err = platform::getSocketError();
+            if (platform::isWouldBlockError(err)) {
                 return 0;  // No data available
             }
             return -1;  // Error
@@ -179,8 +181,8 @@ public:
     /**
      * @brief Send data to specific address
      */
-    ssize_t sendTo(const void* data, size_t size, const std::string& ip, int port) {
-        if (fd_ < 0) return -1;
+    platform::SocketSendSize sendTo(const void* data, size_t size, const std::string& ip, int port) {
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) return -1;
         
         struct sockaddr_in addr{};
         addr.sin_family = AF_INET;
@@ -190,8 +192,21 @@ public:
             return -1;
         }
         
-        return sendto(fd_, data, size, 0,
-                     reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr));
+#ifdef CUAS_PLATFORM_WINDOWS
+        return sendto(fd_, 
+                      static_cast<const char*>(data), 
+                      static_cast<int>(size), 
+                      0,
+                      reinterpret_cast<struct sockaddr*>(&addr), 
+                      sizeof(addr));
+#else
+        return sendto(fd_, 
+                      data, 
+                      size, 
+                      0,
+                      reinterpret_cast<struct sockaddr*>(&addr), 
+                      sizeof(addr));
+#endif
     }
     
     /**
@@ -199,32 +214,25 @@ public:
      * @return true if data available
      */
     bool poll(int timeout_ms) {
-        if (fd_ < 0) return false;
-        
-        struct pollfd pfd;
-        pfd.fd = fd_;
-        pfd.events = POLLIN;
-        pfd.revents = 0;
-        
-        int ret = ::poll(&pfd, 1, timeout_ms);
-        return ret > 0 && (pfd.revents & POLLIN);
+        if (fd_ == platform::INVALID_SOCKET_HANDLE) return false;
+        return platform::pollSocketRead(fd_, timeout_ms) > 0;
     }
     
     /**
      * @brief Close socket
      */
     void close() {
-        if (fd_ >= 0) {
-            ::close(fd_);
-            fd_ = -1;
+        if (fd_ != platform::INVALID_SOCKET_HANDLE) {
+            platform::closeSocket(fd_);
+            fd_ = platform::INVALID_SOCKET_HANDLE;
         }
     }
     
-    bool isOpen() const { return fd_ >= 0; }
-    int getFd() const { return fd_; }
+    bool isOpen() const { return fd_ != platform::INVALID_SOCKET_HANDLE; }
+    platform::SocketHandle getFd() const { return fd_; }
 
 private:
-    int fd_;
+    platform::SocketHandle fd_;
 };
 
 //=============================================================================
@@ -236,8 +244,14 @@ private:
  */
 class UDPDetectionReceiver : public IDetectionReceiver {
 public:
-    UDPDetectionReceiver() = default;
-    ~UDPDetectionReceiver() override { shutdown(); }
+    UDPDetectionReceiver() {
+        // Initialize socket subsystem (required on Windows)
+        platform::initializeSockets();
+    }
+    
+    ~UDPDetectionReceiver() override { 
+        shutdown(); 
+    }
     
     bool initialize(const Topic& topic) override {
         // Parse address from topic name (format: "udp://ip:port")
@@ -284,9 +298,9 @@ public:
         
         while (count < max_count) {
             struct sockaddr_in from_addr;
-            ssize_t received = socket_.receive(receive_buffer_.data(), 
-                                               receive_buffer_.size(),
-                                               &from_addr);
+            platform::SocketRecvSize received = socket_.receive(receive_buffer_.data(), 
+                                                                receive_buffer_.size(),
+                                                                &from_addr);
             
             if (received <= 0) break;
             
@@ -349,8 +363,13 @@ private:
  */
 class UDPTrackPublisher : public ITrackPublisher {
 public:
-    UDPTrackPublisher() = default;
-    ~UDPTrackPublisher() override { shutdown(); }
+    UDPTrackPublisher() {
+        platform::initializeSockets();
+    }
+    
+    ~UDPTrackPublisher() override { 
+        shutdown(); 
+    }
     
     bool initialize(const Topic& topic) override {
         // Parse address from topic name (format: "udp://ip:port")
@@ -387,9 +406,9 @@ public:
     bool publish(const TrackMessage& track) override {
         if (!running_) return false;
         
-        ssize_t sent = socket_.sendTo(&track, sizeof(track), target_ip_, target_port_);
+        platform::SocketSendSize sent = socket_.sendTo(&track, sizeof(track), target_ip_, target_port_);
         
-        if (sent == sizeof(track)) {
+        if (sent == static_cast<platform::SocketSendSize>(sizeof(track))) {
             published_count_.fetch_add(1, std::memory_order_relaxed);
             return true;
         }
@@ -435,6 +454,10 @@ private:
  */
 class UDPDetectionSender {
 public:
+    UDPDetectionSender() {
+        platform::initializeSockets();
+    }
+    
     bool initialize(const std::string& ip, int port) {
         if (!socket_.create()) return false;
         target_ip_ = ip;
@@ -444,8 +467,8 @@ public:
     
     bool send(const Detection& det, uint32_t frame_number) {
         DetectionMessage msg = DetectionMessage::fromDetection(det, frame_number);
-        ssize_t sent = socket_.sendTo(&msg, sizeof(msg), target_ip_, target_port_);
-        return sent == sizeof(msg);
+        platform::SocketSendSize sent = socket_.sendTo(&msg, sizeof(msg), target_ip_, target_port_);
+        return sent == static_cast<platform::SocketSendSize>(sizeof(msg));
     }
     
     bool sendBatch(const std::vector<Detection>& detections, uint32_t frame_number) {
@@ -469,6 +492,10 @@ private:
  */
 class UDPTrackReceiver {
 public:
+    UDPTrackReceiver() {
+        platform::initializeSockets();
+    }
+    
     bool initialize(const std::string& ip, int port, int timeout_ms = 100) {
         if (!socket_.create()) return false;
         
@@ -480,9 +507,9 @@ public:
     }
     
     bool receive(TrackMessage& track) {
-        ssize_t received = socket_.receive(&track, sizeof(track));
+        platform::SocketRecvSize received = socket_.receive(&track, sizeof(track));
         
-        if (received < static_cast<ssize_t>(sizeof(track))) {
+        if (received < static_cast<platform::SocketRecvSize>(sizeof(track))) {
             return false;
         }
         

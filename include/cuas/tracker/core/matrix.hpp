@@ -22,6 +22,11 @@
 #include <algorithm>
 #include <stdexcept>
 
+// Define M_PI if not available (Windows MSVC)
+#ifndef M_PI
+    #define M_PI 3.14159265358979323846
+#endif
+
 namespace cuas {
 namespace tracker {
 namespace math {
@@ -121,9 +126,10 @@ public:
     }
     
     // Get diagonal
-    std::array<double, std::min(ROWS, COLS)> diagonal() const {
-        std::array<double, std::min(ROWS, COLS)> result;
-        for (size_t i = 0; i < std::min(ROWS, COLS); ++i) {
+    std::array<double, (ROWS < COLS ? ROWS : COLS)> diagonal() const {
+        constexpr size_t min_dim = ROWS < COLS ? ROWS : COLS;
+        std::array<double, min_dim> result;
+        for (size_t i = 0; i < min_dim; ++i) {
             result[i] = (*this)(i, i);
         }
         return result;
@@ -432,7 +438,7 @@ Matrix<N, N> invertLU(const Matrix<N, N>& m) {
         }
         
         // Solve Ux = y
-        for (int i = N - 1; i >= 0; --i) {
+        for (int i = static_cast<int>(N) - 1; i >= 0; --i) {
             inv(i, col) = y[i];
             for (size_t j = i + 1; j < N; ++j) {
                 inv(i, col) -= lu(i, j) * inv(j, col);

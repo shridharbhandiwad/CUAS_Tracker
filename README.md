@@ -72,11 +72,12 @@ The CUAS Radar Tracker is a modular, configurable, algorithm-agnostic tracking p
 ## Building
 
 ### Requirements
-- C++17 compatible compiler (GCC 8+, Clang 7+)
+- C++17 compatible compiler
+  - **Linux**: GCC 8+ or Clang 7+
+  - **Windows**: MSVC 2019+ or MinGW-w64 (GCC 8+)
 - CMake 3.14+
-- Linux (tested on Ubuntu 20.04+)
 
-### Build Commands
+### Build Commands (Linux)
 
 ```bash
 # Create build directory
@@ -92,13 +93,31 @@ make -j$(nproc)
 sudo make install
 ```
 
+### Build Commands (Windows with MSVC)
+
+```cmd
+mkdir build
+cd build
+cmake ..
+cmake --build . --config Release
+```
+
+### Build Commands (Windows with MinGW)
+
+```cmd
+mkdir build
+cd build
+cmake -G "MinGW Makefiles" ..
+mingw32-make
+```
+
 ### Build Options
 
 ```bash
 # Debug build with symbols
 cmake -DCMAKE_BUILD_TYPE=Debug ..
 
-# With sanitizers
+# With sanitizers (Linux/macOS only)
 cmake -DENABLE_SANITIZERS=ON ..
 
 # Without test harness
@@ -226,43 +245,58 @@ association:
 
 ## Project Structure
 
+The project uses a proper include/src separation with cross-platform support:
+
 ```
 /workspace/
 ├── CMakeLists.txt              # Build configuration
 ├── README.md                   # This file
 ├── config/
 │   └── tracker_config.yaml     # Sample configuration
-├── tracker/
-│   ├── main.cpp                # Application entry point
-│   ├── core/
-│   │   ├── types.hpp           # Data types and messages
-│   │   ├── matrix.hpp          # Matrix operations
-│   │   ├── memory_pool.hpp     # Real-time memory management
-│   │   ├── logger.hpp          # Logging system
-│   │   └── interfaces.hpp      # Abstract interfaces
-│   ├── config/
-│   │   └── config.hpp          # Configuration parsing
-│   ├── io/
-│   │   └── udp_transport.hpp   # UDP communication
-│   ├── pipeline/
-│   │   ├── preprocessing.hpp   # Coordinate conversion, gating
-│   │   ├── track_manager.hpp   # Track lifecycle
-│   │   └── tracker_pipeline.hpp # Main pipeline orchestration
-│   ├── clustering/
-│   │   └── dbscan.hpp          # DBSCAN clustering
-│   ├── filters/
-│   │   ├── ekf.hpp             # Extended Kalman Filter
-│   │   ├── imm.hpp             # Interacting Multiple Model
-│   │   ├── particle_filter.hpp # Particle Filter
-│   │   └── mht.hpp             # Multiple Hypothesis Tracker
-│   ├── association/
-│   │   └── associator.hpp      # Association algorithms
-│   └── classification/
-│       └── classifier.hpp      # Target classification
+├── include/
+│   └── cuas/
+│       └── tracker/            # Header-only library
+│           ├── core/
+│           │   ├── platform.hpp    # Cross-platform abstractions
+│           │   ├── types.hpp       # Data types and messages
+│           │   ├── matrix.hpp      # Matrix operations
+│           │   ├── memory_pool.hpp # Real-time memory management
+│           │   ├── logger.hpp      # Logging system
+│           │   └── interfaces.hpp  # Abstract interfaces
+│           ├── config/
+│           │   └── config.hpp      # Configuration parsing
+│           ├── io/
+│           │   └── udp_transport.hpp # Cross-platform UDP
+│           ├── pipeline/
+│           │   ├── preprocessing.hpp   # Coordinate conversion, gating
+│           │   ├── track_manager.hpp   # Track lifecycle
+│           │   └── tracker_pipeline.hpp # Main pipeline
+│           ├── clustering/
+│           │   └── dbscan.hpp      # DBSCAN clustering
+│           ├── filters/
+│           │   ├── ekf.hpp         # Extended Kalman Filter
+│           │   ├── imm.hpp         # Interacting Multiple Model
+│           │   ├── particle_filter.hpp # Particle Filter
+│           │   └── mht.hpp         # Multiple Hypothesis Tracker
+│           ├── association/
+│           │   └── associator.hpp  # Association algorithms
+│           └── classification/
+│               └── classifier.hpp  # Target classification
+├── src/
+│   └── main.cpp                # Application entry point
 └── test/
     ├── dsp_sender.cpp          # Detection simulator
     └── track_receiver.cpp      # Track display
 ```
+
+### Platform Support
+
+The tracker supports both **Windows** and **Linux** through a platform abstraction layer (`platform.hpp`) that provides:
+
+- Cross-platform socket operations (WinSock2 on Windows, POSIX sockets on Linux)
+- Cross-platform signal handling
+- Cross-platform console color output
+- Platform detection macros (`CUAS_PLATFORM_WINDOWS`, `CUAS_PLATFORM_LINUX`, etc.)
 
 ## Real-Time Considerations
 
