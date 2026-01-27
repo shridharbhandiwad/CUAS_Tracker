@@ -1,0 +1,135 @@
+# CUAS Radar Multi-Target Tracker Configuration
+# =============================================
+# 
+# This configuration file controls all aspects of the tracker pipeline.
+# All algorithms can be enabled/disabled and parameters tuned.
+
+# Preprocessing Configuration
+# Handles coordinate conversion and detection gating
+preprocessing:
+  enable_coordinate_conversion: true
+  min_snr_db: 10.0              # Minimum SNR for valid detection (dB)
+  max_range_m: 10000.0          # Maximum range (meters)
+  min_range_m: 10.0             # Minimum range (meters)
+  max_elevation_deg: 89.0       # Maximum elevation angle (degrees)
+  min_elevation_deg: -10.0      # Minimum elevation angle (degrees)
+  max_timestamp_age_s: 0.5      # Maximum detection age (seconds)
+
+# Clustering Configuration (DBSCAN)
+# Groups dense detections that likely belong to the same target
+clustering:
+  enabled: true
+  epsilon_m: 5.0                # Neighborhood radius (meters)
+  min_points: 2                 # Minimum points for a cluster
+  max_velocity_diff_mps: 5.0    # Maximum velocity difference in cluster (m/s)
+  use_velocity: true            # Include velocity in clustering
+
+# Filter Configuration
+# Selects and configures the state estimation filter
+filter:
+  # Filter type: EKF, IMM, PF, or MHT
+  type: EKF
+  
+  # Process noise (motion uncertainty)
+  process_noise_position: 1.0   # Position process noise (m^2)
+  process_noise_velocity: 5.0   # Velocity process noise ((m/s)^2)
+  
+  # Measurement noise (sensor uncertainty)
+  measurement_noise_range: 5.0       # Range noise std dev (m)
+  measurement_noise_azimuth: 0.5     # Azimuth noise std dev (deg)
+  measurement_noise_elevation: 0.5   # Elevation noise std dev (deg)
+  
+  # Particle filter specific
+  num_particles: 100
+  
+  # Initial uncertainty
+  initial_position_variance: 100.0   # Initial position variance (m^2)
+  initial_velocity_variance: 25.0    # Initial velocity variance ((m/s)^2)
+
+# Association Configuration
+# Controls track-to-measurement association
+association:
+  # Association type: nearest_neighbor, GNN, JPDA, MHT
+  type: nearest_neighbor
+  
+  # Gating parameters
+  gating_threshold_chi2: 9.21   # Chi-squared threshold (3 DOF, 99%)
+  max_distance_m: 100.0         # Maximum Euclidean distance (m)
+  
+  # JPDA parameters
+  detection_probability: 0.9    # Probability of detection
+  clutter_density: 1e-6         # Clutter spatial density
+
+# Track Management Configuration
+# Controls track lifecycle (initiation, confirmation, deletion)
+track_management:
+  # M-out-of-N confirmation logic
+  confirmation_m: 3             # Hits required for confirmation
+  confirmation_n: 5             # Window size for confirmation
+  
+  # Coasting and deletion
+  max_coasting_frames: 10       # Frames without update before coasting
+  deletion_frames: 15           # Frames before deletion
+  
+  # Confidence management
+  min_confidence_threshold: 0.3 # Minimum confidence to maintain track
+  confidence_decay_rate: 0.95   # Per-frame confidence decay
+  confidence_hit_boost: 0.2     # Confidence increase on measurement hit
+
+# Classification Configuration
+# Configures target classification
+classification:
+  enabled: true
+  type: rule_based              # rule_based or ml
+  
+  # Drone detection thresholds
+  drone_min_speed_mps: 1.0      # Minimum drone speed (m/s)
+  drone_max_speed_mps: 50.0     # Maximum drone speed (m/s)
+  drone_hover_threshold_mps: 2.0 # Speed threshold for hovering (m/s)
+  drone_speed_variance_threshold: 10.0  # Speed variance threshold
+  
+  # Bird detection thresholds
+  bird_min_speed_mps: 5.0       # Minimum bird speed (m/s)
+  bird_max_speed_mps: 25.0      # Maximum bird speed (m/s)
+  bird_erratic_threshold: 20.0  # Erratic motion threshold
+  
+  # Classification requirements
+  min_history_samples: 10       # Minimum history for classification
+
+# Network Configuration
+# UDP communication settings
+network:
+  # Detection input (from DSP)
+  detection_ip: 0.0.0.0         # Listen IP (0.0.0.0 = all interfaces)
+  detection_port: 5000          # Listen port for detections
+  detection_buffer_size: 65536  # Receive buffer size (bytes)
+  
+  # Track output (to C2)
+  track_ip: 127.0.0.1           # Destination IP for tracks
+  track_port: 5001              # Destination port for tracks
+  track_broadcast: false        # Enable broadcast
+  
+  # Socket options
+  receive_timeout_ms: 100       # Receive timeout (ms)
+  enable_reuse_addr: true       # Enable address reuse
+
+# System Configuration
+# General system parameters
+system:
+  # Threading
+  num_worker_threads: 4         # Number of worker threads
+  pin_threads_to_cores: false   # Pin threads to CPU cores
+  
+  # Memory allocation
+  max_tracks: 1000              # Maximum concurrent tracks
+  max_detections_per_frame: 500 # Maximum detections per frame
+  detection_queue_size: 1024    # Detection queue size
+  track_queue_size: 256         # Track queue size
+  
+  # Timing
+  tracker_cycle_rate_hz: 20.0   # Tracker update rate (Hz)
+  
+  # Logging
+  log_level: INFO               # TRACE, DEBUG, INFO, WARN, ERROR, FATAL
+  log_file:                     # Log file path (empty = no file logging)
+  log_to_console: true          # Enable console logging
