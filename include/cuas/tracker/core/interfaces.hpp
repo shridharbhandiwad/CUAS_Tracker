@@ -40,15 +40,7 @@ enum class FilterType {
     MHT         // Multiple Hypothesis Tracker (skeleton)
 };
 
-inline const char* filterTypeToString(FilterType type) {
-    switch (type) {
-        case FilterType::EKF: return "EKF";
-        case FilterType::IMM: return "IMM";
-        case FilterType::PF:  return "PF";
-        case FilterType::MHT: return "MHT";
-        default: return "UNKNOWN";
-    }
-}
+const char* filterTypeToString(FilterType type);
 
 /**
  * @brief Abstract interface for state estimation filters
