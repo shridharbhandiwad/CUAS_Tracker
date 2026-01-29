@@ -39,18 +39,7 @@ enum class LogLevel : int {
     OFF = 6
 };
 
-inline const char* logLevelToString(LogLevel level) {
-    switch (level) {
-        case LogLevel::TRACE: return "TRACE";
-        case LogLevel::DEBUG: return "DEBUG";
-        case LogLevel::INFO:  return "INFO ";
-        case LogLevel::WARN:  return "WARN ";
-        case LogLevel::ERROR: return "ERROR";
-        case LogLevel::FATAL: return "FATAL";
-        case LogLevel::OFF:   return "OFF  ";
-        default: return "?????";
-    }
-}
+const char* logLevelToString(LogLevel level);
 
 /**
  * @brief Thread-safe logger singleton

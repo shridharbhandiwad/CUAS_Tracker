@@ -132,7 +132,7 @@ include_directories(
 )
 
 #=============================================================================
-# Tracker headers (header-only library)
+# Tracker headers
 #=============================================================================
 
 set(TRACKER_HEADERS
@@ -172,11 +172,49 @@ set(TRACKER_HEADERS
 )
 
 #=============================================================================
+# Tracker source files (implementation)
+#=============================================================================
+
+set(TRACKER_SOURCES
+    # Core
+    src/core/types.cpp
+    src/core/interfaces.cpp
+    src/core/logger.cpp
+    
+    # Config
+    src/config/config.cpp
+    
+    # I/O
+    src/io/udp_transport.cpp
+    
+    # Pipeline
+    src/pipeline/preprocessing.cpp
+    src/pipeline/track_manager.cpp
+    src/pipeline/tracker_pipeline.cpp
+    
+    # Clustering
+    src/clustering/dbscan.cpp
+    
+    # Filters
+    src/filters/ekf.cpp
+    src/filters/imm.cpp
+    src/filters/particle_filter.cpp
+    src/filters/mht.cpp
+    
+    # Association
+    src/association/associator.cpp
+    
+    # Classification
+    src/classification/classifier.cpp
+)
+
+#=============================================================================
 # Main tracker executable
 #=============================================================================
 
 add_executable(cuas_tracker
     src/main.cpp
+    ${TRACKER_SOURCES}
 )
 
 target_link_libraries(cuas_tracker
@@ -197,6 +235,7 @@ if(BUILD_TESTS)
     # DSP Detection Sender
     add_executable(dsp_sender
         test/dsp_sender.cpp
+        ${TRACKER_SOURCES}
     )
     
     target_link_libraries(dsp_sender
@@ -211,6 +250,7 @@ if(BUILD_TESTS)
     # Track Display Receiver
     add_executable(track_receiver
         test/track_receiver.cpp
+        ${TRACKER_SOURCES}
     )
     
     target_link_libraries(track_receiver
